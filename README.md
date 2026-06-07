@@ -1,66 +1,243 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Laravel Bakong KHQR Checkout
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A small Laravel 12 example showing how to:
 
-## About Laravel
+- Generate an individual Bakong KHQR payment.
+- Display the KHQR code on a checkout page.
+- Check the transaction status by MD5.
+- Support both USD and KHR payments.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+This project uses `IndividualInfo` and `BakongKHQR::generateIndividual()` from the
+[`khqr-gateway/bakong-khqr-php`](https://packagist.org/packages/khqr-gateway/bakong-khqr-php) package.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Requirements
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+- PHP 8.2 or newer
+- Composer
+- A Bakong account ID
+- A Bakong API token for checking transactions
 
-## Learning Laravel
+Register for a Bakong API token at:
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+<https://api-bakong.nbc.gov.kh/register>
 
-You may also try the [Laravel Bootcamp](https://bootcamp.laravel.com), where you will be guided through building a modern Laravel application from scratch.
+Official Bakong API documentation:
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+<https://api-bakong.nbc.gov.kh/document>
 
-## Laravel Sponsors
+## Installation
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+```bash
+git clone YOUR_REPOSITORY_URL
+cd bakong
+composer install
+cp .env.example .env
+php artisan key:generate
+```
 
-### Premium Partners
+The KHQR SDK is already listed in `composer.json`. For a new Laravel project,
+install it with:
 
-- **[Vehikl](https://vehikl.com/)**
-- **[Tighten Co.](https://tighten.co)**
-- **[WebReinvent](https://webreinvent.com/)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel/)**
-- **[Cyber-Duck](https://cyber-duck.co.uk)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Jump24](https://jump24.co.uk)**
-- **[Redberry](https://redberry.international/laravel/)**
-- **[Active Logic](https://activelogic.com)**
-- **[byte5](https://byte5.de)**
-- **[OP.GG](https://op.gg)**
+```bash
+composer require khqr-gateway/bakong-khqr-php
+```
 
-## Contributing
+## Bakong Configuration
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+Add your merchant information to `.env`:
 
-## Code of Conduct
+```env
+BAKONG_ACCOUNT_ID=your_account@your_bank
+BAKONG_MERCHANT_NAME="My Store"
+BAKONG_MERCHANT_CITY="PHNOM PENH"
+BAKONG_API_TOKEN=your_bakong_api_token
+BAKONG_TEST_MODE=false
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+Then clear cached configuration:
 
-## Security Vulnerabilities
+```bash
+php artisan config:clear
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+### Environment Variables
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `BAKONG_ACCOUNT_ID` | Yes | Bakong account that receives the payment. |
+| `BAKONG_MERCHANT_NAME` | Yes | Name shown in the KHQR payment. |
+| `BAKONG_MERCHANT_CITY` | Yes | Merchant city, for example `PHNOM PENH`. |
+| `BAKONG_API_TOKEN` | For status checks | Secret token used by the server to call the Bakong API. |
+| `BAKONG_TEST_MODE` | No | Use `true` for the Bakong SIT API and `false` for production. |
+
+Do not commit a real `BAKONG_API_TOKEN` to Git or expose it in JavaScript.
+
+## Run the Project
+
+```bash
+php artisan serve
+```
+
+Open <http://127.0.0.1:8000> and click **Pay with Bakong**.
+
+The checkout page will:
+
+1. Send the amount and currency to Laravel.
+2. Generate an individual KHQR payload on the server.
+3. Display the payload as a QR code.
+4. Check the transaction status every three seconds.
+5. Show a success message when Bakong confirms the payment.
+
+## API Endpoints
+
+### Create Payment
+
+```http
+POST /bakong/payment
+Content-Type: application/json
+```
+
+Request:
+
+```json
+{
+  "amount": 1,
+  "currency": "USD"
+}
+```
+
+Supported currencies are `USD` and `KHR`.
+
+Example response:
+
+```json
+{
+  "qr": "000201010212...",
+  "md5": "32_character_md5_value",
+  "reference": "INV-20260607120000",
+  "amount": 1,
+  "currency": "USD"
+}
+```
+
+The `qr` value is the KHQR payload. The browser converts it into a visual QR
+code. Keep the returned `md5` value because it is needed to verify payment.
+
+### Check Transaction
+
+```http
+POST /bakong/payment/status
+Content-Type: application/json
+```
+
+Request:
+
+```json
+{
+  "md5": "32_character_md5_value"
+}
+```
+
+Pending response:
+
+```json
+{
+  "paid": false,
+  "message": "Waiting for payment."
+}
+```
+
+Successful response:
+
+```json
+{
+  "paid": true,
+  "message": "Success"
+}
+```
+
+## Main SDK Code
+
+Payment creation uses `IndividualInfo`, not `MerchantInfo`:
+
+```php
+use KHQR\BakongKHQR;
+use KHQR\Helpers\KHQRData;
+use KHQR\Models\IndividualInfo;
+
+$payment = new IndividualInfo(
+    bakongAccountID: config('services.bakong.account_id'),
+    merchantName: config('services.bakong.merchant_name'),
+    merchantCity: config('services.bakong.merchant_city'),
+    currency: KHQRData::CURRENCY_USD,
+    amount: 1.00,
+    billNumber: 'INV-1001',
+    purposeOfTransaction: 'Checkout payment',
+);
+
+$result = BakongKHQR::generateIndividual($payment);
+
+$qrPayload = $result->data['qr'];
+$md5 = $result->data['md5'];
+```
+
+Transaction verification is performed server-side:
+
+```php
+$bakong = new BakongKHQR(config('services.bakong.token'));
+$response = $bakong->checkTransactionByMD5($md5);
+
+$paid = ($response['responseCode'] ?? null) === 0
+    && ! empty($response['data']);
+```
+
+## Project Files
+
+| File | Purpose |
+| --- | --- |
+| `app/Services/KHQRService.php` | Generates KHQR and checks transaction status. |
+| `app/Http/Controllers/BakongPaymentController.php` | Validates HTTP requests and returns JSON. |
+| `resources/views/home.blade.php` | Simple checkout form, QR display, and status polling. |
+| `routes/web.php` | Checkout and Bakong payment routes. |
+| `config/services.php` | Maps the Bakong `.env` configuration. |
+
+## Testing
+
+Run all tests:
+
+```bash
+php artisan test
+```
+
+Run only the Bakong checkout tests:
+
+```bash
+php artisan test --filter=BakongPaymentTest
+```
+
+The automated tests confirm local KHQR generation and request validation. They
+do not send a real payment or call the live Bakong transaction API.
+
+## Production Notes
+
+- Create and store an order in your database before generating a payment.
+- Generate a unique reference for every order. For high traffic, do not rely
+  only on a timestamp.
+- Save the KHQR MD5 against the order on the server.
+- Never trust an amount, order ID, or MD5 supplied only by the browser.
+- When Bakong reports success, verify the paid amount, currency, destination
+  account, and reference before marking the order as paid.
+- Make payment completion idempotent so the same transaction cannot fulfill an
+  order twice.
+- Add rate limiting to payment creation and status endpoints.
+- Use HTTPS in production.
+- The included frontend loads `qrcodejs` from a CDN. Host the library locally if
+  your deployment uses a strict Content Security Policy or has no internet access.
+
+This repository is a simple integration example. Add persistent orders,
+authentication, authorization, and reconciliation before using it for a real
+store.
 
 ## License
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+This example project is available under the MIT License.
