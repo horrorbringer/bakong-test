@@ -19,6 +19,9 @@ class KHQRService
 
         $currency = strtoupper($currency);
         $reference = 'INV-'.now()->format('YmdHis');
+        $expirationTimestamp = (string) floor(
+            (microtime(true) + (int) config('services.bakong.qr_lifetime_minutes', 5) * 60) * 1000
+        );
 
         $payment = new IndividualInfo(
             bakongAccountID: $accountId,
@@ -28,6 +31,7 @@ class KHQRService
             amount: $amount,
             billNumber: $reference,
             purposeOfTransaction: 'Checkout payment',
+            expirationTimestamp: $expirationTimestamp,
         );
 
         $result = BakongKHQR::generateIndividual($payment);
@@ -42,6 +46,9 @@ class KHQRService
             'reference' => $reference,
             'amount' => $amount,
             'currency' => $currency,
+            'expires_at' => now()
+                ->addMinutes((int) config('services.bakong.qr_lifetime_minutes', 5))
+                ->toIso8601String(),
         ];
     }
 
@@ -58,10 +65,18 @@ class KHQRService
             $md5,
             (bool) config('services.bakong.test_mode', false),
         );
+        $paid = ($response['responseCode'] ?? null) === 0 && ! empty($response['data']);
+        $transaction = $response['data'] ?? [];
 
         return [
-            'paid' => ($response['responseCode'] ?? null) === 0 && ! empty($response['data']),
+            'paid' => $paid,
             'message' => $response['responseMessage'] ?? 'Waiting for payment.',
+            'transaction' => $paid ? [
+                'id' => $transaction['hash'] ?? null,
+                'amount' => $transaction['amount'] ?? null,
+                'currency' => $transaction['currency'] ?? null,
+                'paid_at' => $transaction['createdDateMs'] ?? $transaction['createdDate'] ?? null,
+            ] : null,
         ];
     }
 }

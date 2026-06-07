@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use KHQR\BakongKHQR;
 use Tests\TestCase;
 
 class BakongPaymentTest extends TestCase
@@ -10,7 +11,9 @@ class BakongPaymentTest extends TestCase
     {
         $this->get('/')
             ->assertOk()
-            ->assertSee('Pay with Bakong');
+            ->assertSee('Pay with Bakong')
+            ->assertSee('bakong_last_payment')
+            ->assertSee('Payment successful');
     }
 
     public function test_payment_can_be_created_with_the_sdk(): void
@@ -19,12 +22,21 @@ class BakongPaymentTest extends TestCase
         config()->set('services.bakong.merchant_name', 'Demo Store');
         config()->set('services.bakong.merchant_city', 'PHNOM PENH');
 
-        $this->postJson('/bakong/payment', [
+        $response = $this->postJson('/bakong/payment', [
             'amount' => 1,
             'currency' => 'USD',
-        ])->assertOk()
-            ->assertJsonStructure(['qr', 'md5', 'reference', 'amount', 'currency'])
+        ]);
+
+        $response->assertOk()
+            ->assertJsonStructure(['qr', 'md5', 'reference', 'amount', 'currency', 'expires_at'])
             ->assertJsonPath('currency', 'USD');
+
+        $decoded = BakongKHQR::decode($response->json('qr'));
+
+        $this->assertGreaterThan(
+            (int) floor(microtime(true) * 1000),
+            (int) $decoded->data['expirationTimestamp'],
+        );
     }
 
     public function test_payment_input_is_validated(): void

@@ -41,6 +41,7 @@ return [
         'merchant_city' => env('BAKONG_MERCHANT_CITY', 'PHNOM PENH'),
         'token' => env('BAKONG_API_TOKEN'),
         'test_mode' => env('BAKONG_TEST_MODE', false),
+        'qr_lifetime_minutes' => env('BAKONG_QR_LIFETIME_MINUTES', 5),
     ],
 
 ];

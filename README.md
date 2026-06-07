@@ -6,9 +6,10 @@ A small Laravel 12 example showing how to:
 - Display the KHQR code on a checkout page.
 - Check the transaction status by MD5.
 - Support both USD and KHR payments.
+- Save and restore the last confirmed receipt with browser `localStorage`.
 
 This project uses `IndividualInfo` and `BakongKHQR::generateIndividual()` from the
-[`khqr-gateway/bakong-khqr-php`](https://packagist.org/packages/khqr-gateway/bakong-khqr-php) package.
+[`fidele007/bakong-khqr-php`](https://packagist.org/packages/fidele007/bakong-khqr-php) package.
 
 ## Requirements
 
@@ -39,7 +40,7 @@ The KHQR SDK is already listed in `composer.json`. For a new Laravel project,
 install it with:
 
 ```bash
-composer require khqr-gateway/bakong-khqr-php
+composer require fidele007/bakong-khqr-php:^1.2
 ```
 
 ## Bakong Configuration
@@ -52,6 +53,7 @@ BAKONG_MERCHANT_NAME="My Store"
 BAKONG_MERCHANT_CITY="PHNOM PENH"
 BAKONG_API_TOKEN=your_bakong_api_token
 BAKONG_TEST_MODE=false
+BAKONG_QR_LIFETIME_MINUTES=5
 ```
 
 Then clear cached configuration:
@@ -69,6 +71,7 @@ php artisan config:clear
 | `BAKONG_MERCHANT_CITY` | Yes | Merchant city, for example `PHNOM PENH`. |
 | `BAKONG_API_TOKEN` | For status checks | Secret token used by the server to call the Bakong API. |
 | `BAKONG_TEST_MODE` | No | Use `true` for the Bakong SIT API and `false` for production. |
+| `BAKONG_QR_LIFETIME_MINUTES` | No | Dynamic QR lifetime. Keep this at 10 minutes or less. |
 
 Do not commit a real `BAKONG_API_TOKEN` to Git or expose it in JavaScript.
 
@@ -87,6 +90,7 @@ The checkout page will:
 3. Display the payload as a QR code.
 4. Check the transaction status every three seconds.
 5. Show a success message when Bakong confirms the payment.
+6. Save the confirmed receipt in `localStorage` and display it after refresh.
 
 ## API Endpoints
 
@@ -116,7 +120,8 @@ Example response:
   "md5": "32_character_md5_value",
   "reference": "INV-20260607120000",
   "amount": 1,
-  "currency": "USD"
+  "currency": "USD",
+  "expires_at": "2026-06-07T12:05:00+00:00"
 }
 ```
 
@@ -143,7 +148,8 @@ Pending response:
 ```json
 {
   "paid": false,
-  "message": "Waiting for payment."
+  "message": "Waiting for payment.",
+  "transaction": null
 }
 ```
 
@@ -152,9 +158,56 @@ Successful response:
 ```json
 {
   "paid": true,
-  "message": "Success"
+  "message": "Success",
+  "transaction": {
+    "id": "bakong_transaction_hash",
+    "amount": 1,
+    "currency": "USD",
+    "paid_at": 1780827000000
+  }
 }
 ```
+
+## Successful Receipt Storage
+
+After the status endpoint returns `"paid": true`, the checkout page stores the
+last confirmed receipt in browser `localStorage` using this key:
+
+```text
+bakong_last_payment
+```
+
+Example stored value:
+
+```json
+{
+  "reference": "INV-20260607120000",
+  "amount": 1,
+  "currency": "USD",
+  "md5": "32_character_md5_value",
+  "transactionId": "bakong_transaction_hash",
+  "paidAt": "2026-06-07T12:01:20.000Z"
+}
+```
+
+The receipt displays immediately after confirmation. When the customer refreshes
+or returns to the page in the same browser, the page reads this value and displays
+the reference, amount, transaction ID, and payment date again.
+
+Basic JavaScript flow:
+
+```javascript
+const receiptStorageKey = 'bakong_last_payment';
+
+localStorage.setItem(receiptStorageKey, JSON.stringify(confirmedPayment));
+
+const savedPayment = JSON.parse(localStorage.getItem(receiptStorageKey));
+```
+
+`localStorage` is only used for customer-facing display. A user can edit or
+delete browser storage, so it must never be used as authoritative proof of
+payment. Save verified orders and transactions in your server database for a
+production application.
 
 ## Main SDK Code
 
@@ -173,6 +226,7 @@ $payment = new IndividualInfo(
     amount: 1.00,
     billNumber: 'INV-1001',
     purposeOfTransaction: 'Checkout payment',
+    expirationTimestamp: (string) floor((microtime(true) + 5 * 60) * 1000),
 );
 
 $result = BakongKHQR::generateIndividual($payment);
@@ -197,7 +251,7 @@ $paid = ($response['responseCode'] ?? null) === 0
 | --- | --- |
 | `app/Services/KHQRService.php` | Generates KHQR and checks transaction status. |
 | `app/Http/Controllers/BakongPaymentController.php` | Validates HTTP requests and returns JSON. |
-| `resources/views/home.blade.php` | Simple checkout form, QR display, and status polling. |
+| `resources/views/home.blade.php` | Checkout form, QR display, status polling, and local receipt storage. |
 | `routes/web.php` | Checkout and Bakong payment routes. |
 | `config/services.php` | Maps the Bakong `.env` configuration. |
 
@@ -224,7 +278,9 @@ do not send a real payment or call the live Bakong transaction API.
 - Generate a unique reference for every order. For high traffic, do not rely
   only on a timestamp.
 - Save the KHQR MD5 against the order on the server.
+- Save the confirmed transaction ID and payment response in your database.
 - Never trust an amount, order ID, or MD5 supplied only by the browser.
+- Never trust `localStorage` as proof that an order was paid.
 - When Bakong reports success, verify the paid amount, currency, destination
   account, and reference before marking the order as paid.
 - Make payment completion idempotent so the same transaction cannot fulfill an
